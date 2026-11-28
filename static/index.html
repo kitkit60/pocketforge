@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PocketForge</title>
+<style>
+:root{color-scheme:dark;--bg:#0d1117;--card:#161b22;--line:#30363d;--fg:#e6edf3;--accent:#58a6ff;--ok:#3fb950;--bad:#f85149}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,sans-serif;padding:12px;max-width:820px;margin:auto}
+h1{font-size:20px;margin:4px 0 12px}h2{font-size:15px;margin:0 0 8px;color:var(--accent)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}label{font-size:13px;opacity:.85}
+select,input,textarea,button{font:inherit;background:#0d1117;color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:9px}
+input,select{width:100%;margin:4px 0 10px}textarea{width:100%;min-height:130px;resize:vertical}
+button{background:var(--accent);color:#04101e;border-color:var(--accent);font-weight:600;cursor:pointer}
+button.secondary{background:transparent;color:var(--accent)}
+pre{white-space:pre-wrap;word-break:break-word;background:#0d1117;border:1px solid var(--line);border-radius:8px;padding:10px;min-height:60px}
+.pill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:2px 9px;font-size:12px;margin:2px}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.muted{opacity:.7;font-size:12px}
+</style></head><body>
+<h1>PocketForge <span class="muted">mobile dev environment</span></h1>
+<div class="card"><h2>Runtime status</h2><div id="status" class="muted">loading…</div>
+<div class="row" style="margin-top:8px"><button class="secondary" id="refresh">Refresh</button><button class="secondary" id="unload">Unload models</button></div></div>
+<div class="card"><h2>Workspace</h2>
+<div class="row"><select id="ws"></select><button id="newWs">New</button></div>
+<select id="file"></select>
+<textarea id="editor" placeholder="Write source or notes here…"></textarea>
+<div class="row"><button id="save">Save file</button><button class="secondary" id="del">Delete file</button></div></div>
+<div class="card"><h2>Run a task</h2>
+<select id="task"></select>
+<div class="row">
+<select id="mode"><option value="local">local only</option><option value="hybrid" selected>hybrid</option><option value="hosted">hosted only</option></select>
+<select id="model"><option value="">auto (smallest suitable)</option></select></div>
+<input id="prompt" placeholder="What should the model do?">
+<label><input type="checkbox" id="consent" style="width:auto;margin:0 6px"> Allow source to be sent to a hosted provider</label>
+<div class="row" style="margin-top:10px"><button id="run">Run</button></div>
+<div id="result" class="muted" style="margin-top:10px"></div><pre id="output"></pre></div>
+<div class="card"><h2>API token</h2><input id="token" type="password" placeholder="optional, when server requires it"><div class="muted">Held in this page only; never stored on disk.</div></div>
+<script>
+const $=id=>document.getElementById(id);let profiles=[];
+function headers(){const t=$('token').value.trim();return t?{'Authorization':'Bearer '+t}:{}}
+async function api(path,opts={}){opts.headers={...(opts.headers||{}),...headers(),'Content-Type':'application/json'};
+ const r=await fetch('/api'+path,opts);const d=await r.json().catch(()=>({detail:r.statusText}));
+ if(!r.ok)throw new Error(d.detail||('HTTP '+r.status));return d}
+async function refreshStatus(){try{const s=await api('/health');
+ $('status').innerHTML=`<span class="pill">local: <b class="${s.settings.local_available?'ok':'bad'}">${s.settings.local_available?'ready':'not configured'}</b></span>`+
+ `<span class="pill">hosted: <b class="${s.settings.hosted_available?'ok':'bad'}">${s.settings.hosted_available?'ready':'not configured'}</b></span>`+
+ `<span class="pill">models loaded: ${s.resources.loaded.length}</span>`+
+ `<span class="pill">est memory: ${s.resources.used_mb_est}/${s.resources.budget_mb} MB</span>`;
+ $('task').innerHTML=s.tasks.map(t=>`<option>${t}</option>`).join('');
+ const p=await api('/profiles');profiles=p.profiles;
+ $('model').innerHTML='<option value="">auto (smallest suitable)</option>'+
+  profiles.map(x=>`<option value="${x.id}">${x.label} ${x.quantization} (~${x.est_memory_mb} MB)</option>`).join('')+
+  '<option value="hosted:auto">hosted provider</option>';
+ await refreshWorkspaces();}catch(e){$('status').textContent='ERROR '+e.message}}
+async function refreshWorkspaces(){const d=await api('/workspaces');const cur=$('ws').value;
+ $('ws').innerHTML=d.workspaces.map(w=>`<option>${w.name}</option>`).join('');if(cur)$('ws').value=cur;await refreshFiles()}
+async function refreshFiles(){const n=$('ws').value;if(!n){$('file').innerHTML='';return}
+ const d=await api('/workspaces/'+encodeURIComponent(n)+'/files');const cur=$('file').value;
+ $('file').innerHTML=d.files.map(f=>`<option>${f}</option>`).join('');if(cur)$('file').value=cur;
+ if($('file').value){const f=await api('/workspaces/'+encodeURIComponent(n)+'/file?path='+encodeURIComponent($('file').value));$('editor').value=f.content}}
+$('refresh').onclick=refreshStatus;$('ws').onchange=refreshFiles;
+$('file').onchange=async()=>{const n=$('ws').value,f=$('file').value;if(n&&f){const d=await api('/workspaces/'+encodeURIComponent(n)+'/file?path='+encodeURIComponent(f));$('editor').value=d.content}};
+$('newWs').onclick=async()=>{const name=prompt('Workspace name (letters, digits, - and _)');if(!name)return;
+ try{await api('/workspaces',{method:'POST',body:JSON.stringify({name})});await refreshWorkspaces()}catch(e){alert(e.message)}};
+$('save').onclick=async()=>{const n=$('ws').value,f=$('file').value||'main.txt';if(!n){alert('Create a workspace first');return}
+ try{await api('/workspaces/'+encodeURIComponent(n)+'/file',{method:'PUT',body:JSON.stringify({path:f,content:$('editor').value})});await refreshFiles();$('file').value=f;alert('Saved')}catch(e){alert(e.message)}};
+$('del').onclick=async()=>{const n=$('ws').value,f=$('file').value;if(!n||!f)return;
+ try{await api('/workspaces/'+encodeURIComponent(n)+'/file?path='+encodeURIComponent(f),{method:'DELETE'});$('editor').value='';await refreshFiles()}catch(e){alert(e.message)}};
+$('unload').onclick=async()=>{await api('/models/unload',{method:'POST',body:'{}'});await refreshStatus()};
+$('run').onclick=async()=>{$('result').textContent='running…';$('output').textContent='';
+ try{const body={task:$('task').value,prompt:$('prompt').value,mode:$('mode').value,
+  model_id:$('model').value||null,workspace:$('ws').value||null,file:$('file').value||null,
+  allow_escalation:$('consent').checked};
+ const r=await api('/tasks/run',{method:'POST',body:JSON.stringify(body)});
+ $('result').innerHTML=`<span class="ok">ok</span> ${r.runtime} · ${r.profile_id} · ${r.mode} · ${r.latency_ms} ms · load ${r.load_ms} ms · ~${r.est_memory_mb} MB`;
+ $('output').textContent=r.text}catch(e){$('result').innerHTML='<span class="bad">failed</span> '+e.message}};
+refreshStatus();
+</script></body></html>

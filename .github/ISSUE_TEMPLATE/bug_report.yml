@@ -1,0 +1,55 @@
+name: Bug report
+description: Report reproducible PocketForge behaviour with sanitised evidence
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Never paste API keys, tokens, private source or local workspace data.
+  - type: input
+    id: version
+    attributes:
+      label: Version / commit
+      placeholder: "0.1.0 or commit SHA"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Start server with ... 2. POST ... 3. Observe ..."
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Workspace/files
+        - Local inference
+        - Hosted inference (experimental)
+        - UI/mobile
+        - Installation/CI
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment (sanitised)
+      placeholder: "Python 3.12, Linux, browser/version, endpoint type (Ollama/llama.cpp/none)"
+    validations:
+      required: false

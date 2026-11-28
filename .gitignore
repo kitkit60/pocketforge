@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pocketforge/
+data/
+*.db
+state.json
+.env
+.env.*
+!.env.example
