@@ -7,7 +7,8 @@ remote `origin/main` in sync at baseline.
 Pre-edit checkpoint (full tree + git metadata):
 `/home/tamim/.hermes/cache/scratch/pocketforge-checkpoint-20261128-172752`
 Baseline: 1 modified tracked file (`README.md`), 28 untracked paths. **All preserved;
-no reset, clean, checkout or stash was used. Nothing was committed or pushed.**
+no reset, clean, checkout or stash was used.** Final release state is recorded at
+the end of this report.
 
 ## Completion calculation
 
@@ -96,10 +97,29 @@ external credential boundary, not by missing code.
 `app/main.py`, `app/runtimes.py`, `tests/test_pocketforge.py`, plus new
 `.gitignore`, `.github/workflows/ci.yml`, `POCKETFORGE_COMPLETION_REPORT.md`.
 The pre-existing untracked implementation (`app/`, `static/`, `scripts/`,
-`requirements.txt`, `tests/`) remains untracked and intact.
+`requirements.txt`, `tests/`) is now included in commit `01353ed`.
 
-## Approval-gated next steps
+## Final release state (2026-11-28)
 
-Commit and push are intentionally NOT performed: the original mission says
-"Never push changes or publish releases without approval." Confirmation is
-needed before committing/pushing and before the remote CI workflow can run.
+Completion was approved and the remaining gate was executed:
+
+- Commit `01353ede12b3bcd934ecbb35cd66a53922f22e4a` —
+  `feat: complete PocketForge local-first LLM workspace (v0.1.0)` — staged 30
+  explicit paths (1723 insertions, 2 deletions). No `git add .`/`-A`, no
+  secrets, env files, credentials or bytecode staged.
+- Pushed to `origin/main`; local HEAD, `origin/main` and GitHub `main` all
+  resolve to `01353ed`. Working tree clean.
+- Remote CI run `46160238579` (event: push): **success** — `test (3.11)`,
+  `test (3.12)` and `test (3.13)` all passed unit tests and import smoke test.
+  Only annotation is GitHub's Node.js 20 deprecation notice on the checkout /
+  setup-python actions, not a failure.
+- Pre-push checkpoint:
+  `/home/tamim/.hermes/cache/scratch/pocketforge-precommit-20261128-212952`.
+- Local release verification before push: 21/21 unit tests (OK), clean venv
+  install + `pip check` + 21/21 tests, import smoke (`PocketForge`, 7 routes),
+  no secret-like strings, all required docs/assets present.
+
+Remaining external boundaries (not code defects, unchanged by release):
+hosted inference is verified only against a local synthetic OpenAI-compatible
+stub because no authorised free credential exists; standalone `llama-server`
+binary is not installed on this machine. Both are documented limitations.
