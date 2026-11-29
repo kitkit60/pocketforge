@@ -1,17 +1,18 @@
 """PocketForge API: workspaces, task routing, on-demand inference, status."""
+import threading
 import time
 from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 import httpx
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .config import Settings
-from .models import GenerationResult, TaskRequest
-from .registry import get_profile, list_profiles
+from .models import GenerationResult
+from .registry import list_profiles
 from .resources import ResourceError, ResourceManager
 from .router import choose, supported_tasks
 from .runtimes import RuntimeFactory
@@ -21,29 +22,37 @@ from .workspaces import WorkspaceManager
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
 
+MAX_FILE_CHARS = 1_000_000
+MAX_PROMPT_CHARS = 100_000
+MAX_PATH_CHARS = 1_000
+MAX_REQUEST_BYTES = 2 * 1024 * 1024
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; "
+       "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
+       "base-uri 'none'; object-src 'none'; form-action 'self'")
+
 
 class WorkspaceIn(BaseModel):
-    name: str
+    name: str = Field(max_length=64)
 
 
 class FileIn(BaseModel):
-    path: str
-    content: str
+    path: str = Field(min_length=1, max_length=MAX_PATH_CHARS)
+    content: str = Field(max_length=MAX_FILE_CHARS)
 
 
 class RunIn(BaseModel):
     task: str = "completion"
-    prompt: str
+    prompt: str = Field(max_length=MAX_PROMPT_CHARS)
     mode: str = "hybrid"          # local | hosted | hybrid
-    model_id: Optional[str] = None
-    workspace: Optional[str] = None
-    file: Optional[str] = None
+    model_id: Optional[str] = Field(default=None, max_length=64)
+    workspace: Optional[str] = Field(default=None, max_length=64)
+    file: Optional[str] = Field(default=None, max_length=MAX_PATH_CHARS)
     max_tokens: int = 0
     allow_escalation: bool = False
 
 
 class UnloadIn(BaseModel):
-    model_id: Optional[str] = None
+    model_id: Optional[str] = Field(default=None, max_length=64)
 
 
 def create_app(settings: Optional[Settings] = None, runtime_factory=None) -> FastAPI:
@@ -52,6 +61,7 @@ def create_app(settings: Optional[Settings] = None, runtime_factory=None) -> Fas
     resources = ResourceManager(settings.memory_budget_mb)
     workspaces = WorkspaceManager(settings.data_dir)
     state = JsonStore(settings.data_dir / "state.json", {"jobs": []})
+    jobs_lock = threading.Lock()
 
     def require_token(request: Request):
         header = request.headers.get("authorization", "")
@@ -62,11 +72,12 @@ def create_app(settings: Optional[Settings] = None, runtime_factory=None) -> Fas
     api = APIRouter(prefix="/api", dependencies=[Depends(require_token)])
 
     def _jobs_append(job: dict):
-        data = state.load()
-        jobs = data.setdefault("jobs", [])
-        jobs.append(job)
-        data["jobs"] = jobs[-50:]
-        state.save(data)
+        with jobs_lock:
+            data = state.load()
+            jobs = data.setdefault("jobs", [])
+            jobs.append(job)
+            data["jobs"] = jobs[-50:]
+            state.save(data)
 
     @api.get("/health")
     def health():
@@ -145,19 +156,31 @@ def create_app(settings: Optional[Settings] = None, runtime_factory=None) -> Fas
                     "hosted inference with source context requires allow_escalation=true")
             full_prompt = f"{body.prompt}\n\nSOURCE:\n{context_text}"
         max_tokens = max(1, min(body.max_tokens or settings.max_tokens, settings.max_tokens))
+        prompt_tokens_est = len(full_prompt.split())
+        if prompt_tokens_est + max_tokens > profile.context:
+            raise HTTPException(400,
+                f"estimated context ({prompt_tokens_est} prompt + {max_tokens} generated) "
+                f"exceeds {profile.id} limit of {profile.context} tokens; "
+                "shorten the prompt or choose a larger profile")
         try:
             if hosted:
                 if body.mode == "local":
                     raise RuntimeError("hosted escalation is disabled in local-only mode")
                 runtime = factory.hosted().load(profile)
+                try:
+                    result_text = runtime.generate(full_prompt, max_tokens)
+                finally:
+                    # Hosted runtimes are per-request; release their HTTP client.
+                    runtime.close()
             else:
                 resources.ensure_loaded(profile, lambda p: factory.local().load(p))
                 runtime = resources.handle(profile.id)
                 entry = next((x for x in resources.status()["loaded"]
                               if x["id"] == profile.id), None)
                 load_ms = entry["load_ms"] if entry else 0
-            result_text = runtime.generate(full_prompt, max_tokens)
-        except (RuntimeError, ResourceError, OSError, httpx.HTTPError) as e:
+                result_text = runtime.generate(full_prompt, max_tokens)
+        except (RuntimeError, ResourceError, OSError, httpx.HTTPError,
+                ValueError, TypeError, AttributeError, KeyError) as e:
             job = {"ts": time.time(), "task": body.task, "mode": body.mode,
                    "profile": profile.id, "error": str(e)[:200]}
             _jobs_append(job)
@@ -166,7 +189,7 @@ def create_app(settings: Optional[Settings] = None, runtime_factory=None) -> Fas
             text=result_text, profile_id=profile.id, mode=body.mode,
             runtime=runtime.name, latency_ms=int((time.monotonic() - started) * 1000),
             load_ms=load_ms, est_memory_mb=profile.est_memory_mb,
-            prompt_tokens_est=len(full_prompt.split()))
+            prompt_tokens_est=prompt_tokens_est)
         _jobs_append({"ts": time.time(), "task": body.task, "mode": body.mode,
                       "profile": profile.id, "latency_ms": result.latency_ms,
                       "load_ms": load_ms, "prompt_tokens_est": result.prompt_tokens_est})
@@ -185,9 +208,25 @@ def create_app(settings: Optional[Settings] = None, runtime_factory=None) -> Fas
 
     @api.get("/status")
     def status():
-        return {"resources": resources.status(), "recent_jobs": state.load().get("jobs", [])}
+        with jobs_lock:
+            jobs = state.load().get("jobs", [])
+        return {"resources": resources.status(), "recent_jobs": jobs}
 
     app = FastAPI(title="PocketForge", version="0.1.0")
+
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        length = request.headers.get("content-length")
+        if length and length.isdigit() and int(length) > MAX_REQUEST_BYTES:
+            return JSONResponse({"detail": "request body too large"}, status_code=413)
+        response = await call_next(request)
+        if response.headers.get("content-type", "").startswith("text/html"):
+            response.headers["Content-Security-Policy"] = CSP
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["X-Frame-Options"] = "DENY"
+            response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+
     app.include_router(api)
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 

@@ -8,6 +8,46 @@ import httpx
 from .models import ModelProfile
 
 
+def _raise_provider_error(response: httpx.Response, provider: str) -> None:
+    """Translate provider HTTP errors, preserving Retry-After guidance."""
+    try:
+        response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        if response.status_code == 429:
+            retry_after = response.headers.get("retry-after", "")
+            suffix = f"; retry after {retry_after}" if retry_after else ""
+            raise RuntimeError(f"{provider} provider rate limited (429){suffix}") from exc
+        raise
+
+
+def _response_object(response: httpx.Response, provider: str) -> dict:
+    """Parse a provider response, turning malformed data into a safe RuntimeError."""
+    try:
+        data = response.json()
+    except (ValueError, TypeError) as exc:
+        raise RuntimeError(f"{provider} provider returned invalid JSON") from exc
+    if not isinstance(data, dict):
+        raise RuntimeError(f"{provider} provider returned an unexpected response object")
+    return data
+
+
+def _first_choice(data: dict, provider: str) -> dict:
+    choices = data.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        raise RuntimeError(f"{provider} provider returned no usable choice")
+    return choices[0]
+
+
+def _choice_text(choice: dict, provider: str) -> str:
+    text = choice.get("text")
+    if not isinstance(text, str):
+        message = choice.get("message")
+        text = message.get("content") if isinstance(message, dict) else None
+    if not isinstance(text, str):
+        raise RuntimeError(f"{provider} provider returned a malformed completion")
+    return text.strip()
+
+
 class Runtime:
     name = "base"
 
@@ -37,8 +77,10 @@ class LlamaHttpRuntime(Runtime):
     def load(self, profile: ModelProfile):
         # On-demand: the runtime owns the GGUF; we only verify readiness.
         r = self._client.get(self.base_url + self.prefix + "/models")
-        r.raise_for_status()
-        if not r.json().get("data"):
+        _raise_provider_error(r, "local")
+        data = _response_object(r, "local")
+        models = data.get("data")
+        if not isinstance(models, list) or not models:
             raise RuntimeError("runtime reports no loaded model")
         self.model = self.model or profile.gguf_hint[:-5] or profile.id
         return self
@@ -51,10 +93,9 @@ class LlamaHttpRuntime(Runtime):
         r = self._client.post(self.base_url + self.prefix + "/completions", json={
             "model": self.model, "prompt": prompt,
             "max_tokens": max_tokens, "temperature": 0.2})
-        r.raise_for_status()
-        data = r.json()
-        choices = data.get("choices") or [{}]
-        return (choices[0].get("text") or choices[0].get("message", {}).get("content") or "").strip()
+        _raise_provider_error(r, "local")
+        data = _response_object(r, "local")
+        return _choice_text(_first_choice(data, "local"), "local")
 
     def close(self):
         self._client.close()
@@ -94,10 +135,9 @@ class HostedRuntime(Runtime):
                               json={"model": self.model,
                                     "messages": [{"role": "user", "content": prompt}],
                                     "max_tokens": max_tokens, "temperature": 0.2})
-        r.raise_for_status()
-        data = r.json()
-        choices = data.get("choices") or [{}]
-        return (choices[0].get("message", {}).get("content") or "").strip()
+        _raise_provider_error(r, "hosted")
+        data = _response_object(r, "hosted")
+        return _choice_text(_first_choice(data, "hosted"), "hosted")
 
     def close(self):
         self._client.close()
@@ -110,6 +150,7 @@ class MockRuntime(Runtime):
 
     def load(self, profile: ModelProfile):
         time.sleep(0)  # no artificial delay
+
         return self
 
     def generate(self, prompt, max_tokens, cancel=None):

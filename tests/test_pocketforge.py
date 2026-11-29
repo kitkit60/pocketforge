@@ -16,12 +16,11 @@ sys.path.insert(0, str(ROOT))
 from app.config import Settings
 from app.main import create_app
 from app.models import ModelProfile
-from app.registry import PROFILES, list_profiles
+from app.registry import PROFILES
 from app.resources import ResourceError, ResourceManager
 from app.router import choose
 from app.runtimes import HostedRuntime, LlamaHttpRuntime, MockRuntime
 from app.security import SecurityError, safe_join, token_ok
-from app.workspaces import WorkspaceManager
 
 
 class Factory:

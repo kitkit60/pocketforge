@@ -1,0 +1,36 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "component": {"type": "application", "name": "PocketForge", "version": "0.1.0"},
+    "tools": [{"vendor": "Hermes", "name": "pip list --format=json", "version": "22.0.2"}],
+    "note": "Generated from a fresh Python 3.10 venv installed only from requirements.txt on 2026-11-28. pip/setuptools are environment tooling, not runtime dependencies."
+  },
+  "components": [
+    {"type": "library", "name": "annotated-doc", "version": "0.0.6"},
+    {"type": "library", "name": "annotated-types", "version": "0.8.0"},
+    {"type": "library", "name": "anyio", "version": "4.16.0"},
+    {"type": "library", "name": "certifi", "version": "2026.11.20"},
+    {"type": "library", "name": "click", "version": "8.5.1"},
+    {"type": "library", "name": "exceptiongroup", "version": "1.3.2"},
+    {"type": "library", "name": "fastapi", "version": "0.162.5"},
+    {"type": "library", "name": "h11", "version": "0.16.0"},
+    {"type": "library", "name": "httpcore", "version": "1.0.9"},
+    {"type": "library", "name": "httptools", "version": "0.9.0"},
+    {"type": "library", "name": "httpx", "version": "0.29.0"},
+    {"type": "library", "name": "idna", "version": "3.20"},
+    {"type": "library", "name": "opentelemetry-api", "version": "1.45.2"},
+    {"type": "library", "name": "pydantic", "version": "2.14.4"},
+    {"type": "library", "name": "pydantic_core", "version": "2.50.5"},
+    {"type": "library", "name": "python-dotenv", "version": "1.2.4"},
+    {"type": "library", "name": "PyYAML", "version": "6.0.4"},
+    {"type": "library", "name": "starlette", "version": "1.7.0"},
+    {"type": "library", "name": "typing_extensions", "version": "4.16.0"},
+    {"type": "library", "name": "typing-inspection", "version": "0.4.5"},
+    {"type": "library", "name": "uvicorn", "version": "0.54.0"},
+    {"type": "library", "name": "uvloop", "version": "0.23.0"},
+    {"type": "library", "name": "watchfiles", "version": "1.3.0"},
+    {"type": "library", "name": "websockets", "version": "16.1.1"}
+  ]
+}

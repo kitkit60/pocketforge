@@ -15,7 +15,7 @@ All notable changes to this project are documented here. Format follows
   unload/cancel and bounded job metrics.
 - Local OpenAI-compatible adapter, experimental hosted adapter, privacy gate
   for source escalation.
-- Offline unit suite (21 tests), HTTP E2E checks, GitHub Actions CI,
+- Offline unit and adversarial suite (50 tests), HTTP E2E checks, GitHub Actions CI,
   `.env.example`, security and contribution documentation.
 
 ### Fixed
@@ -26,6 +26,8 @@ All notable changes to this project are documented here. Format follows
   confusing 502.
 - Negative `max_tokens` values are clamped to 1 instead of being sent to the
   provider.
+- Concurrent model loads now reserve in-flight memory so two loads cannot
+  exceed the configured budget.
 
 ### Verified
 

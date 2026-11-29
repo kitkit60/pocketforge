@@ -23,5 +23,9 @@ class JsonStore:
         with self._lock:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(self.path.suffix + ".tmp")
-            tmp.write_text(json.dumps(data, indent=2))
-            tmp.replace(self.path)
+            try:
+                tmp.write_text(json.dumps(data, indent=2))
+                tmp.replace(self.path)
+            finally:
+                if tmp.exists():
+                    tmp.unlink()

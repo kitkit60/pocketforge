@@ -1,8 +1,10 @@
-"""Filesystem workspaces with strict path containment."""
+"""Filesystem workspaces with strict path containment and atomic writes."""
+import os
+import tempfile
 from pathlib import Path
 
 from .models import WorkspaceInfo
-from .security import SecurityError, safe_join, safe_name
+from .security import safe_join, safe_name
 
 
 class WorkspaceManager:
@@ -36,7 +38,19 @@ class WorkspaceManager:
     def write(self, name: str, relpath: str, content: str) -> dict:
         path = safe_join(self._ws(name), relpath)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content)
+        # Write to a unique temporary file in the same directory and rename it
+        # into place. An interrupted write cannot truncate an existing file.
+        fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".pf-tmp",
+                                        dir=str(path.parent))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(content)
+            os.replace(tmp_name, path)
+        finally:
+            try:
+                os.unlink(tmp_name)
+            except FileNotFoundError:
+                pass
         return {"workspace": name, "file": relpath, "bytes": len(content.encode())}
 
     def remove_file(self, name: str, relpath: str) -> bool:

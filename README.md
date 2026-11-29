@@ -120,26 +120,46 @@ curl -s -X POST http://127.0.0.1:8765/api/tasks/run -H 'Content-Type: applicatio
 
 ```bash
 cd /home/tamim/Projects/pocketforge
-python3 -m unittest discover -s tests -v     # 21 tests, offline, temp data dir
+python3 -m unittest discover -s tests -v     # 50 tests, offline, temp data dir
 ```
+
+The suite includes `tests/test_pocketforge.py` (behaviour) and
+`tests/test_adversarial.py` (security, provider failures, concurrency, integrity,
+path fuzzing). See [`docs/TESTING.md`](docs/TESTING.md) for the full test guide.
 
 ## Compatibility and verification status
 
 | Area | Status | Evidence |
 |---|---|---|
-| Python 3.11 / 3.12 / 3.13 | CI workflow declared; local runs on 3.14 | 21 unit tests locally; remote CI result not yet available |
+| Python 3.10 / 3.11 / 3.12 / 3.13 / 3.14 | Clean venv on 3.10; CI matrix covers 3.11–3.14 | 50 tests OK locally and in a fresh 3.10 venv; remote CI result depends on the pushed commit |
 | Chrome-family browser, desktop | Verified locally | UI served and driven in a real browser |
-| Chrome-family browser, 390×844 viewport | Verified locally | 0 overflowing elements, 43px buttons, task run succeeded |
-| Workspace CRUD and path containment | Verified | Unit + HTTP E2E |
-| Local inference via Ollama OpenAI-compatible endpoint | Verified, real model | `qwen3.5:0.8b`, non-empty output |
+| Chrome-family browser, 390×844 viewport | Verified locally | 0 overflowing elements, 44px buttons, save/reload persistence |
+| Workspace CRUD and path containment | Verified | Unit + HTTP E2E + symlink/null-byte/traversal fuzz |
+| Local inference via Ollama OpenAI-compatible endpoint | Verified, real model | `qwen3.5:0.8b`, text `OK` at 1024 tokens (24.1 s) |
 | Standalone `llama-server` / GGUF | Not verified here | No binary installed on this machine |
 | Hosted provider with real credentials | Experimental / unverified | Synthetic local server only; no paid or unauthorised provider used |
 | Telemetry | None | No telemetry, analytics or source uploading code |
 
+## Security and resource limits
+
+- HTML responses carry a strict Content-Security-Policy plus `X-Frame-Options: DENY`,
+  `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. All dynamic UI
+  text is inserted with DOM text APIs, never `innerHTML`.
+- Request bodies are capped at 2 MiB; file contents at 1,000,000 characters and
+  prompts at 100,000 characters. Oversized requests return 413/422.
+- Estimated prompt tokens plus `max_tokens` must fit the selected profile's context
+  window; otherwise the API returns 400 with a specific suggestion.
+- Provider failures (including 429 with `Retry-After`) become HTTP 502 with a useful
+  message. There is no automatic retry, so a failed request cannot duplicate work.
+- No rate limiter exists. Keep the default loopback bind, or set
+  `POCKETFORGE_API_TOKEN` before exposing the server on a LAN.
+- Full findings and residual risks: [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md) and [`SECURITY_AUDIT.md`](SECURITY_AUDIT.md).
+- No per-user accounts: one API token grants access to every workspace. Keep the loopback bind; do not expose to mutually distrusting users.
+
 ## Troubleshooting
 
-- **`local runtime not configured`** — set `POCKETFORGE_LLAMA_URL` (and for
-  Ollama, `POCKETFORGE_LLAMA_MODEL`) before starting the server.
+- **`estimated context (...) exceeds ... tokens`** — shorten the prompt, lower
+  `max_tokens`, or select a larger profile.
 - **`model '' not found`** — your endpoint requires an explicit model name;
   set `POCKETFORGE_LLAMA_MODEL` or `POCKETFORGE_HOSTED_MODEL`.
 - **Empty output from a reasoning model** — increase `POCKETFORGE_MAX_TOKENS`
@@ -150,6 +170,11 @@ python3 -m unittest discover -s tests -v     # 21 tests, offline, temp data dir
   it in the UI's API token field or send a bearer header.
 - **Port already in use** — set `PORT=8766` (or another free port) before
   `./scripts/run.sh`.
+
+## Project documentation
+
+- [Engineering audit](ENGINEERING_AUDIT.md), [Security audit](SECURITY_AUDIT.md), [Test report](TEST_REPORT.md), [Real-world validation](REAL_WORLD_VALIDATION.md)
+- [Release checklist](RELEASE_CHECKLIST.md), [Changelog](CHANGELOG.md)
 
 ## Honest limits
 
